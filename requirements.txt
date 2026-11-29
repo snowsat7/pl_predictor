@@ -1,0 +1,7 @@
+numpy
+pandas
+scikit-learn
+SQLAlchemy
+psycopg2-binary
+requests
+playwright
