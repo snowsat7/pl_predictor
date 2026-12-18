@@ -120,6 +120,7 @@
     .detail-close { color:#8d96a6; font-size:9px; }
     .detail-grid { display:grid; grid-template-columns:minmax(220px,.9fr) minmax(280px,1.1fr); gap:12px; }
     .detail-card { padding:13px; border:1px solid #edf0f4; border-radius:10px; background:#fff; }
+    .detail-card.full-width { grid-column:1 / -1; }
     .detail-card-title { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:11px; color:#778399; font-size:8px; font-weight:850; letter-spacing:.1em; text-transform:uppercase; }
     .detail-card-title span { color:#a0aaba; font-size:8px; font-weight:650; letter-spacing:0; text-transform:none; }
     .xg-team { display:grid; grid-template-columns:minmax(75px,1fr) auto auto; align-items:center; gap:13px; padding:8px 0; border-top:1px solid #f0f2f5; }
@@ -133,6 +134,16 @@
     .stats-table > span { padding:5px 2px; border-top:1px solid #f0f2f5; color:#738096; font-size:9px; }
     .stats-table > span:nth-child(3n+2), .stats-table > span:nth-child(3n) { color:#344158; font-weight:750; text-align:right; font-variant-numeric:tabular-nums; }
     .stats-table > .stats-colhead { padding:0 2px 6px; border-top:0; color:#a0aaba; font-size:8px; font-weight:800; text-transform:uppercase; }
+    .diagnostic-columns { display:grid; grid-template-columns:minmax(330px,1.15fr) minmax(270px,.85fr); gap:17px; }
+    .diagnostic-heading { margin:0 0 7px; color:#96a0b0; font-size:8px; font-weight:850; letter-spacing:.08em; text-transform:uppercase; }
+    .diagnostic-scroll { overflow-x:auto; }
+    .diagnostic-table { display:grid; align-items:center; min-width:365px; grid-template-columns:minmax(135px,1fr) repeat(4,minmax(48px,auto)); }
+    .diagnostic-table.features { min-width:280px; grid-template-columns:minmax(145px,1fr) repeat(2,minmax(48px,auto)); }
+    .diagnostic-table > span { padding:6px 3px; border-top:1px solid #f0f2f5; color:#718096; font-size:9px; }
+    .diagnostic-table > span:nth-child(n+2) { color:#344158; font-weight:750; text-align:right; font-variant-numeric:tabular-nums; }
+    .diagnostic-table > .diagnostic-head { padding:0 3px 6px; border-top:0; color:#9aa4b3; font-size:8px; font-weight:800; text-transform:uppercase; }
+    .diagnostic-table > .diagnostic-head:nth-child(n+2) { color:#9aa4b3; }
+    .diagnostic-note { margin:9px 1px 0; color:#99a3b2; font-size:8px; line-height:1.5; }
     .detail-note { margin:10px 1px 0; color:#99a3b2; font-size:8px; line-height:1.5; }
     .side-stack { display:grid; gap:14px; }
     .accuracy-card { padding:18px; color:#fff; border-radius:14px; background:linear-gradient(145deg,#202d47,#101b2d); box-shadow:0 12px 28px #15243d24; }
@@ -206,6 +217,8 @@
       .result-cell { position:absolute; right:4px; bottom:14px; }
       .result-tag { font-size:7px; padding:4px 6px; }
       .detail-grid { grid-template-columns:1fr; }
+      .detail-card.full-width { grid-column:auto; }
+      .diagnostic-columns { grid-template-columns:1fr; }
       .match-detail { padding:12px; }
       .detail-close { display:none !important; }
       .side-stack { grid-template-columns:1fr 1fr; gap:9px; }
@@ -233,30 +246,30 @@
         <p>Model picks, expected scores and 1X2 probabilities for every fixture, all in one place.</p>
         <div class="hero-note"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3.5 14.6 9l5.9.8-4.3 4.2 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.2 5.9-.8L12 3.5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg> Predictions are generated from historical match data.</div>
       </div>
-      <div class="hero-round"><span class="round-label">Matchweek</span><strong class="round-number" id="heroWeek">—</strong><span class="round-caption">weekly review</span></div>
+      <div class="hero-round"><span class="round-label" id="heroWeekLabel">Next matchweek</span><strong class="round-number" id="heroWeek">—</strong><span class="round-caption" id="heroWeekCaption">upcoming forecast</span></div>
     </section>
 
     <div class="section-head" id="results">
-      <div><h2 class="section-title">Matchweek performance</h2><p class="section-subtitle">Predictions and actual results for the selected matchweek</p></div>
-      <div class="week-control"><label for="weekSelect">Select week</label><select id="weekSelect" aria-label="Select matchweek"></select><button class="refresh-btn" id="refreshButton" type="button" title="Refresh from the database"><span aria-hidden="true">↻</span> Refresh</button></div>
+      <div><h2 class="section-title" id="sectionTitle">Next matchweek forecast</h2><p class="section-subtitle" id="sectionSubtitle">Predictions update from completed results before the next matchweek</p></div>
+      <div class="week-control"><label for="weekSelect">Select matchweek</label><select id="weekSelect" aria-label="Select matchweek"></select><button class="refresh-btn" id="refreshButton" type="button" title="Refresh from the database"><span aria-hidden="true">↻</span> Refresh</button></div>
     </div>
 
     <section class="metrics" aria-label="Matchweek summary">
-      <article class="metric"><div class="metric-top"><span>FIXTURES</span><span class="metric-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 3 19.8 7.5v9L12 21l-7.8-4.5v-9L12 3Z" stroke="currentColor" stroke-width="1.8"/><path d="m8.5 9 7 6m0-6-7 6" stroke="currentColor" stroke-width="1.5"/></svg></span></div><div class="metric-value" id="metricMatches">—</div><div class="metric-foot">matches evaluated</div></article>
-      <article class="metric"><div class="metric-top"><span>CORRECT PICKS</span><span class="metric-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.5 4.5L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div><div class="metric-value" id="metricCorrect">—</div><div class="metric-foot" id="metricAccuracyFoot">1X2 outcome accuracy</div></article>
+      <article class="metric"><div class="metric-top"><span>FIXTURES</span><span class="metric-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 3 19.8 7.5v9L12 21l-7.8-4.5v-9L12 3Z" stroke="currentColor" stroke-width="1.8"/><path d="m8.5 9 7 6m0-6-7 6" stroke="currentColor" stroke-width="1.5"/></svg></span></div><div class="metric-value" id="metricMatches">—</div><div class="metric-foot">fixtures in this matchweek</div></article>
+      <article class="metric"><div class="metric-top"><span>CORRECT PICKS</span><span class="metric-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="m5 12.5 4.5 4.5L19 7" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div><div class="metric-value" id="metricCorrect">—</div><div class="metric-foot" id="metricAccuracyFoot">Scored fixtures only</div></article>
       <article class="metric"><div class="metric-top"><span>AVG. CONFIDENCE</span><span class="metric-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M12 3.5v17m-6-13h9a3 3 0 0 1 0 6H9a3 3 0 0 0 0 6h9" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></span></div><div class="metric-value" id="metricConfidence">—</div><div class="metric-foot">highest 1X2 probability</div></article>
       <article class="metric"><div class="metric-top"><span>GOALS MAE · HOME / AWAY</span><span class="metric-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none"><path d="M4 18 9 12l3 3 7-9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 6h4v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></div><div class="metric-value" id="metricMae">—</div><div class="metric-foot">mean absolute goal error</div></article>
     </section>
 
     <div class="main-grid">
       <section class="panel">
-        <div class="panel-header"><div class="panel-heading"><div><h2>Match predictions</h2><p>1X2 pick accuracy is separate from the most likely scoreline</p></div><span class="header-count" id="matchCount">—</span></div><span class="sort-label">SELECT A FIXTURE FOR DETAILS</span></div>
+        <div class="panel-header"><div class="panel-heading"><div><h2>Match predictions</h2><p>1X2 picks and score forecasts are shown separately</p></div><span class="header-count" id="matchCount">—</span></div><span class="sort-label">SELECT A FIXTURE FOR DETAILS</span></div>
         <div class="match-list" id="matchList"><div class="loading"><span class="spinner"></span>Loading match results…</div></div>
       </section>
 
       <aside class="side-stack" id="model">
         <section class="accuracy-card"><div class="side-label">Matchweek accuracy</div><div class="accuracy-number"><strong id="accuracyPercent">—</strong><span id="accuracyRecord">picks</span></div><div class="accuracy-track"><i id="accuracyBar" style="width:0%"></i></div><div class="accuracy-foot"><span>Correct outcome</span><span>1X2</span></div></section>
-        <section class="panel model-card"><div class="model-title"><h3>Model details</h3><span class="model-status"><i></i>Ready</span></div><div class="model-info"><div class="model-info-row"><span>Approach</span><strong>Ensemble</strong></div><div class="model-info-row"><span>Training fixtures</span><strong id="trainingCount">—</strong></div><div class="model-info-row"><span>Features</span><strong id="featureCount">—</strong></div><div class="model-divider"></div><div class="model-info-row"><span>Log loss</span><strong id="logLoss">—</strong></div></div></section>
+        <section class="panel model-card"><div class="model-title"><h3>Model details</h3><span class="model-status"><i></i>Ready</span></div><div class="model-info"><div class="model-info-row"><span>Approach</span><strong>Fixed weighted ensemble</strong></div><div class="model-info-row"><span>Training fixtures</span><strong id="trainingCount">—</strong></div><div class="model-info-row"><span>Features</span><strong id="featureCount">—</strong></div><div class="model-divider"></div><div class="model-info-row"><span>Weights · P / LR / HGB</span><strong id="ensembleWeights">—</strong></div><div class="model-info-row"><span>Weight method</span><strong id="weightRounds">—</strong></div><div class="model-divider"></div><div class="model-info-row"><span>Ensemble log loss</span><strong id="logLoss">—</strong></div><div class="model-divider"></div><div class="model-info-row"><span>Poisson · accuracy / LL</span><strong id="poissonMetrics">—</strong></div><div class="model-info-row"><span>Logistic · accuracy / LL</span><strong id="logisticMetrics">—</strong></div><div class="model-info-row"><span>HistGB · accuracy / LL</span><strong id="histMetrics">—</strong></div><div class="model-info-row"><span>Ensemble · accuracy / LL</span><strong id="ensembleMetrics">—</strong></div></div></section>
         <section class="panel legend"><h3>1X2 probabilities</h3><div class="legend-item"><i class="legend-color"></i>Home win</div><div class="legend-item"><i class="legend-color draw"></i>Draw</div><div class="legend-item"><i class="legend-color away"></i>Away win</div></section>
       </aside>
     </div>
@@ -280,7 +293,9 @@
       const formatStat = (value, suffix = "", digits = 1) => value == null ? "—" : `${Number(value).toLocaleString("en-GB", { maximumFractionDigits: digits })}${suffix}`;
       root.innerHTML = matches.map((match, index) => {
         const p = match.probabilities;
-        const status = match.correct ? '<span class="result-tag correct">1X2 HIT</span>' : '<span class="result-tag incorrect">1X2 MISS</span>';
+        const status = !match.isPlayed
+          ? '<span class="result-tag">UPCOMING</span>'
+          : match.correct ? '<span class="result-tag correct">1X2 HIT</span>' : '<span class="result-tag incorrect">1X2 MISS</span>';
         const stats = [
           ["xGOT", match.homeStats.xgot, match.awayStats.xgot, 2],
           ["Shots", match.homeStats.shots, match.awayStats.shots, 0],
@@ -301,12 +316,12 @@
             <div class="team"><span class="crest">${escapeHTML(initials(match.homeTeam))}</span><span class="team-name">${escapeHTML(match.homeTeam)}</span></div>
             <div class="team"><span class="crest away">${escapeHTML(initials(match.awayTeam))}</span><span class="team-name">${escapeHTML(match.awayTeam)}</span></div>
           </div></div>
-          <div class="score-box"><div class="score-line">${match.scoreline}</div><div class="score-caption">Most likely score</div></div>
+          <div class="score-box"><div class="score-line">${match.scoreline}</div><div class="score-caption">Most likely exact score · ${pct(match.scorelineProbability)}</div></div>
           <div class="probabilities"><div class="prob-labels"><span>HOME WIN</span><span>DRAW</span><span>AWAY WIN</span></div><div class="prob-track"><span class="home" style="width:${p.home * 100}%"></span><span class="draw" style="width:${p.draw * 100}%"></span><span class="away" style="width:${p.away * 100}%"></span></div><div class="prob-numbers"><span>${pct(p.home)}</span><span>${pct(p.draw)}</span><span>${pct(p.away)}</span></div></div>
-          <div class="result-cell">${status}<span class="actual-text">Pick: ${escapeHTML(match.predictedResultName)}</span><span class="actual-text">Final: ${match.homeGoals}–${match.awayGoals}</span><span class="detail-cue">Match details +</span></div>
+          <div class="result-cell">${status}<span class="actual-text">Pick: ${escapeHTML(match.predictedResultName)}</span>${match.isPlayed ? `<span class="actual-text">Final: ${match.homeGoals}–${match.awayGoals}</span>` : '<span class="actual-text">Forecast: pending</span>'}<span class="detail-cue">Match details +</span></div>
         </article>
         <section class="match-detail" id="match-detail-${index}" hidden>
-          <div class="detail-header"><div><strong>${escapeHTML(match.homeTeam)} vs ${escapeHTML(match.awayTeam)}</strong><span>Post-match data · actuals recorded after full time</span></div><span class="detail-close">Click the fixture to close</span></div>
+          <div class="detail-header"><div><strong>${escapeHTML(match.homeTeam)} vs ${escapeHTML(match.awayTeam)}</strong><span>${match.isPlayed ? 'Post-match data · actuals recorded after full time' : 'Pre-match forecast · actuals appear after full time'}</span></div><span class="detail-close">Click the fixture to close</span></div>
           <div class="detail-grid">
             <div class="detail-card"><div class="detail-card-title">Model expected goals vs actual xG <span>forecast / match data</span></div>
               <div class="xg-team"><span class="xg-name">${escapeHTML(match.homeTeam)}</span><span class="xg-value model"><small>Model expected goals</small><b>${formatStat(match.expectedHomeGoals)}</b></span><span class="xg-value"><small>Actual xG</small><b>${formatStat(match.homeStats.xg)}</b></span></div>
@@ -314,6 +329,34 @@
               <p class="detail-note">The model expected-goals figure is its goal forecast. Actual xG is the post-match shot-quality statistic.</p>
             </div>
             <div class="detail-card"><div class="detail-card-title">Basic match stats <span>actual</span></div><div class="stats-table"><span class="stats-colhead">Metric</span><span class="stats-colhead">Home</span><span class="stats-colhead">Away</span>${statRows || '<span>No match stats available</span>'}</div></div>
+            <div class="detail-card full-width"><div class="detail-card-title">Model output by algorithm <span>probability and pre-match inputs</span></div>
+              <div class="diagnostic-columns">
+                <div><p class="diagnostic-heading">1X2 probabilities</p><div class="diagnostic-scroll"><div class="diagnostic-table">
+                  <span class="diagnostic-head">Model</span><span class="diagnostic-head">Home</span><span class="diagnostic-head">Draw</span><span class="diagnostic-head">Away</span><span class="diagnostic-head">Pick</span>
+                  ${[
+                    ["Poisson score model", match.modelProbabilities.poisson],
+                    ["Logistic Regression", match.modelProbabilities.logistic],
+                    ["HistGradientBoosting", match.modelProbabilities.histGradientBoosting],
+                    ["Weighted ensemble", match.modelProbabilities.ensemble],
+                  ].map(([name, probs]) => {
+                    const pick = [["Home", probs.home], ["Draw", probs.draw], ["Away", probs.away]].sort((a,b) => b[1]-a[1])[0][0];
+                    return `<span>${name}</span><span>${pct(probs.home)}</span><span>${pct(probs.draw)}</span><span>${pct(probs.away)}</span><span>${pick}</span>`;
+                  }).join("")}
+                </div></div><p class="diagnostic-note">Weights for this forecast: Poisson ${pct(match.ensembleWeights.poisson)}, Logistic Regression ${pct(match.ensembleWeights.logistic)}, HistGradientBoosting ${pct(match.ensembleWeights.histGradientBoosting)}.</p></div>
+                <div><p class="diagnostic-heading">Pre-match team inputs · home / away</p><div class="diagnostic-scroll"><div class="diagnostic-table features">
+                  <span class="diagnostic-head">Metric</span><span class="diagnostic-head">Home</span><span class="diagnostic-head">Away</span>
+                  ${[
+                    ["Attacking xG", match.featureInputs.homeXg, match.featureInputs.awayXg],
+                    ["xG allowed (xGA)", match.featureInputs.homeXga, match.featureInputs.awayXga],
+                    ["Attacking xGOT", match.featureInputs.homeXgot, match.featureInputs.awayXgot],
+                    ["xGOT allowed", match.featureInputs.homeXgotAllowed, match.featureInputs.awayXgotAllowed],
+                    ["Matchup-adjusted xG", match.featureInputs.homeMatchupXg, match.featureInputs.awayMatchupXg],
+                    ["Goalkeeper goals prevented", match.featureInputs.homeGkPrevented, match.featureInputs.awayGkPrevented],
+                  ].map(([label, homeValue, awayValue]) => `<span>${label}</span><span>${formatStat(homeValue, "", 2)}</span><span>${formatStat(awayValue, "", 2)}</span>`).join("")}
+                </div></div><p class="diagnostic-note">The model's single matchup feature is the home-minus-away edge: each side's attacking xG × opponent xGA, scaled by the training-period league xG average. xGOT and signed goalkeeper GP stay separate.</p><p class="diagnostic-note">Positive goals prevented (GP) indicates above-expectation goalkeeping; negative GP indicates below-expectation shot-stopping.</p></div>
+              </div>
+              <p class="diagnostic-note">The most likely exact score comes from the Poisson goal model. Its displayed percentage is the probability assigned to that single scoreline.</p>
+            </div>
           </div>
         </section>`;
       }).join("");
@@ -333,33 +376,53 @@
       });
     }
 
+    let currentActiveWeek = null;
+    let selectedWeek = 0;
+
     function render(data) {
       const s = data.summary;
+      currentActiveWeek = data.activeWeek;
+      selectedWeek = data.week;
       $("heroWeek").textContent = String(data.week).padStart(2, "0");
+      $("heroWeekLabel").textContent = data.isActiveWeek ? "Next matchweek" : "Selected matchweek";
+      $("heroWeekCaption").textContent = data.isActiveWeek ? "upcoming forecast" : "historical review";
+      $("sectionTitle").textContent = data.isActiveWeek ? "Next matchweek forecast" : `Matchweek ${data.week} review`;
+      $("sectionSubtitle").textContent = data.isActiveWeek
+        ? "Predictions update from completed results before the next matchweek"
+        : "Forecasts are trained only on completed fixtures from earlier matchweeks";
       $("seasonName").textContent = data.season;
       $("metricMatches").textContent = s.matches;
-      $("metricCorrect").textContent = `${s.correct} / ${s.matches}`;
-      $("metricAccuracyFoot").innerHTML = `<span class="positive">${pct(s.accuracy)}</span> 1X2 accuracy`;
+      $("metricCorrect").textContent = s.scoredMatches ? `${s.correct} / ${s.scoredMatches}` : "—";
+      $("metricAccuracyFoot").textContent = s.scoredMatches ? `${pct(s.accuracy)} 1X2 accuracy · scored fixtures` : "Available after full time";
       $("metricConfidence").textContent = pct(s.avgConfidence);
-      $("metricMae").textContent = `${s.goalMaeHome.toFixed(2)} / ${s.goalMaeAway.toFixed(2)}`;
+      $("metricMae").textContent = s.scoredMatches ? `${s.goalMaeHome.toFixed(2)} / ${s.goalMaeAway.toFixed(2)}` : "—";
       $("matchCount").textContent = `${s.matches} fixtures`;
-      $("accuracyPercent").textContent = pct(s.accuracy);
-      $("accuracyRecord").textContent = `${s.correct} / ${s.matches} correct`;
-      $("accuracyBar").style.width = `${Math.max(0, Math.min(100, s.accuracy * 100))}%`;
+      $("accuracyPercent").textContent = s.scoredMatches ? pct(s.accuracy) : "—";
+      $("accuracyRecord").textContent = s.scoredMatches ? `${s.correct} / ${s.scoredMatches} scored` : "pending kick-off";
+      $("accuracyBar").style.width = `${s.scoredMatches ? Math.max(0, Math.min(100, s.accuracy * 100)) : 0}%`;
       $("trainingCount").textContent = `${s.trainingMatches} matches`;
       $("featureCount").textContent = s.featureCount;
-      $("logLoss").textContent = s.logLoss.toFixed(3);
+      $("logLoss").textContent = s.logLoss == null ? "—" : s.logLoss.toFixed(3);
+      $("ensembleWeights").textContent = `${pct(s.ensembleWeights.poisson)} / ${pct(s.ensembleWeights.logistic)} / ${pct(s.ensembleWeights.histGradientBoosting)}`;
+      $("weightRounds").textContent = "Fixed 40 / 30 / 30";
+      const formatModelMetric = metric => metric == null ? "—" : `${pct(metric.accuracy)} / ${metric.logLoss.toFixed(3)}`;
+      $("poissonMetrics").textContent = formatModelMetric(s.modelMetrics.poisson);
+      $("logisticMetrics").textContent = formatModelMetric(s.modelMetrics.logistic);
+      $("histMetrics").textContent = formatModelMetric(s.modelMetrics.histGradientBoosting);
+      $("ensembleMetrics").textContent = formatModelMetric(s.modelMetrics.ensemble);
       $("updatedAt").textContent = `Updated · ${new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(new Date())}`;
       const select = $("weekSelect");
-      const selected = String(data.week);
-      select.innerHTML = data.availableWeeks.map(week => `<option value="${week}" ${String(week) === selected ? "selected" : ""}>Matchweek ${week}</option>`).join("");
+      select.innerHTML = data.availableWeeks.map(week =>
+        `<option value="${week}" ${week === data.week ? "selected" : ""}>Matchweek ${week}${week === data.activeWeek ? " · active" : ""}</option>`
+      ).join("");
       renderMatches(data.matches);
     }
 
-    async function loadWeek(week = 0) {
+    async function loadWeek(week = 0, forceRefresh = false) {
       $("matchList").innerHTML = '<div class="loading"><span class="spinner"></span>Calculating predictions…</div>';
       try {
-        const response = await fetch(`/api/dashboard?week=${encodeURIComponent(week)}`, { cache: "no-store" });
+        const refreshQuery = forceRefresh ? "&refresh=1" : "";
+        const response = await fetch(`/api/dashboard?week=${encodeURIComponent(week)}${refreshQuery}`, { cache: "no-store" });
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || "Could not load results.");
         render(data);
@@ -368,8 +431,11 @@
       }
     }
     $("weekSelect").addEventListener("change", event => loadWeek(event.target.value));
-    $("refreshButton").addEventListener("click", () => loadWeek());
+    $("refreshButton").addEventListener("click", () => loadWeek(selectedWeek, true));
     loadWeek();
+    window.setInterval(() => {
+      loadWeek(Number(selectedWeek) === Number(currentActiveWeek) ? 0 : selectedWeek);
+    }, 5 * 60 * 1000);
   </script>
 </body>
 </html>

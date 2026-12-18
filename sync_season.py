@@ -14,10 +14,14 @@ from ingest_match import (
 )
 
 TOURNAMENT_ID = 17
-SEASON_ID = 96668
+SEASONS = [
+    (61627, "Premier League 24/25"),
+    (76986, "Premier League 25/26"),
+    (96668, "Premier League 26/27"),
+]
 CACHE_DIR = Path(__file__).resolve().parent / "cache"
 TOURNAMENT_PAGE = f"https://www.sofascore.com/tournament/football/england/premier-league/{TOURNAMENT_ID}"
-ROUND_API = f"https://www.sofascore.com/api/v1/unique-tournament/{TOURNAMENT_ID}/season/{SEASON_ID}/events/round"
+ROUND_API = f"https://www.sofascore.com/api/v1/unique-tournament/{TOURNAMENT_ID}/season/{{season_id}}/events/round"
 
 
 def upsert_match_and_stats(cur, match_id: int, event_data: dict, stats_data: dict | None, lineups_data: dict | None):
@@ -283,58 +287,69 @@ def main():
 
     try:
         complete_team_stats, available_player_stats = _completed_data_ids(conn)
-        for week in range(1, 39):
-            round_url = f"{ROUND_API}/{week}"
-            round_data = client.get_json(round_url)
-            events = round_data.get("events", [])
-            _write_cache(CACHE_DIR / f"round_{week}.json", round_data)
-            print(f"Matchweek {week:02d}: fetched {len(events)} fixtures.")
+        for season_id, season_name in SEASONS:
+            season_cache = CACHE_DIR / season_name.replace("Premier League ", "")
+            season_fixtures = 0
+            season_finished = 0
+            print(f"\nSyncing {season_name} (SofaScore season {season_id})")
+            for week in range(1, 39):
+                round_url = f"{ROUND_API.format(season_id=season_id)}/{week}"
+                round_data = client.get_json(round_url)
+                events = round_data.get("events", [])
+                _write_cache(season_cache / f"round_{week}.json", round_data)
+                print(f"Matchweek {week:02d}: fetched {len(events)} fixtures.")
 
-            for event in events:
-                match_id = event.get("id")
-                if not match_id:
-                    continue
+                for event in events:
+                    match_id = event.get("id")
+                    if not match_id:
+                        continue
 
-                # The round response is the fresh source of truth. Never replace it
-                # with an older event_{id}.json cache entry.
-                event_payload = {"event": event}
-                _write_cache(CACHE_DIR / f"event_{match_id}.json", event_payload)
-                status_type = event.get("status", {}).get("type", "scheduled")
-                stats_data = None
-                lineups_data = None
+                    # The round response is the fresh source of truth. Never replace it
+                    # with an older event_{id}.json cache entry.
+                    event_payload = {"event": event}
+                    _write_cache(season_cache / f"event_{match_id}.json", event_payload)
+                    status_type = event.get("status", {}).get("type", "scheduled")
+                    stats_data = None
+                    lineups_data = None
 
-                if status_type == "finished":
-                    finished_count += 1
-                    needs_details = (
-                        match_id not in complete_team_stats
-                        or match_id not in available_player_stats
-                    )
-                    if needs_details:
-                        try:
-                            stats_data = client.get_json(
-                                f"https://www.sofascore.com/api/v1/event/{match_id}/statistics"
-                            )
-                            lineups_data = client.get_json(
-                                f"https://www.sofascore.com/api/v1/event/{match_id}/lineups"
-                            )
-                            _write_cache(CACHE_DIR / f"statistics_{match_id}.json", stats_data)
-                            _write_cache(CACHE_DIR / f"lineups_{match_id}.json", lineups_data)
-                            details_refreshed += 1
-                        except Exception as exc:
-                            details_missing += 1
-                            print(f"  Match {match_id}: match details unavailable ({exc}).")
-                else:
-                    scheduled_count += 1
-
-                with conn:
-                    with conn.cursor() as cur:
-                        upsert_match_and_stats(
-                            cur, match_id, event_payload, stats_data, lineups_data
+                    if status_type == "finished":
+                        finished_count += 1
+                        season_finished += 1
+                        needs_details = (
+                            match_id not in complete_team_stats
+                            or match_id not in available_player_stats
                         )
-                fixture_count += 1
-                if status_type == "finished" and stats_data is not None and lineups_data is not None:
-                    complete_team_stats.add(match_id)
-                    available_player_stats.add(match_id)
+                        if needs_details:
+                            try:
+                                stats_data = client.get_json(
+                                    f"https://www.sofascore.com/api/v1/event/{match_id}/statistics"
+                                )
+                                lineups_data = client.get_json(
+                                    f"https://www.sofascore.com/api/v1/event/{match_id}/lineups"
+                                )
+                                _write_cache(season_cache / f"statistics_{match_id}.json", stats_data)
+                                _write_cache(season_cache / f"lineups_{match_id}.json", lineups_data)
+                                details_refreshed += 1
+                            except Exception as exc:
+                                details_missing += 1
+                                print(f"  Match {match_id}: match details unavailable ({exc}).")
+                    else:
+                        scheduled_count += 1
+
+                    with conn:
+                        with conn.cursor() as cur:
+                            upsert_match_and_stats(
+                                cur, match_id, event_payload, stats_data, lineups_data
+                            )
+                    fixture_count += 1
+                    season_fixtures += 1
+                    if status_type == "finished" and stats_data is not None and lineups_data is not None:
+                        complete_team_stats.add(match_id)
+                        available_player_stats.add(match_id)
+            print(
+                f"{season_name}: {season_fixtures} fixtures, "
+                f"{season_finished} finished."
+            )
 
         with conn.cursor() as cur:
             cur.execute("SELECT COUNT(*) FROM matches WHERE status = 'finished';")
@@ -348,7 +363,7 @@ def main():
 
         print(
             "\nSync complete: "
-            f"{fixture_count} fixtures refreshed across 38 matchweeks; "
+            f"{fixture_count} fixtures refreshed across {len(SEASONS)} seasons; "
             f"{finished_count} finished, {scheduled_count} scheduled/postponed; "
             f"match details fetched for {details_refreshed} fixtures"
             + (f" ({details_missing} could not be fetched)" if details_missing else ".")

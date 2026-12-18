@@ -4,82 +4,52 @@ A small Python project that predicts Premier League match goals and 1X2 outcomes
 
 ## Current evaluation
 
-The command-line baseline currently trains on **Matchweeks 1–10** and evaluates **Matchweek 11**. The intended next step is an expanding, week-by-week backtest: train on Matchweeks 1–15 and predict 16, then train on 1–16 and predict 17, continuing one matchweek at a time. That walk-forward evaluation is planned; the fixed command-line split is still the current baseline.
+The dashboard defaults to the active unfinished matchweek. Use the matchweek selector to review earlier completed rounds; each historical round is recomputed using only completed fixtures from earlier matchweeks. Forecasts cover every fixture in the selected round. Once the active round is complete, the default view moves to the next unfinished round. Results from played fixtures are shown as 1X2 hit/miss; pending fixtures have no outcome evaluation yet.
 
-The dashboard can evaluate a selected completed matchweek using all earlier completed matchweeks for training. Its 1X2 hit/miss label refers only to the predicted match outcome. “Most likely score” is the model’s modal scoreline, not an exact-score hit-rate metric.
+The dashboard trains on completed matches from the previous two seasons and the current season up to the forecast round. Training examples are weighted by season: 1.0 for the current season, 0.5 for the previous season and 0.25 for the season before that. Overall team averages use prior matches in kickoff order; differences over the previous three matches add a recent-form signal. Historical reviews are recomputed when selected; prediction snapshots are not stored. The 1X2 hit/miss label refers only to the predicted match outcome. “Most likely score” is the model’s modal scoreline, not an exact-score hit-rate metric.
+
+A strict chronological walk-forward comparison over 2026/27 Matchweeks 1–15 (150 fixtures) gave the 53-feature version 48.7% 1X2 accuracy and 1.0307 log loss, compared with 46.7% and 1.0308 for the 52-feature baseline. The 46-feature version scored 46.7% and 1.034; the 17-feature version scored 43.3% and 1.033. The 53rd matchup feature added three correct outcomes in this sample. These are early results from one season and do not prove that any feature set is generally better.
 
 ## How it works
 
-- `sync_season.py` fetches fixtures for all 38 matchweeks from the SofaScore season API and upserts them into PostgreSQL. It refreshes the local JSON cache as it goes. If direct API requests are blocked, it opens a browser fallback; complete any verification page and press Enter in the terminal.
-- `pipeline.py` builds pre-match rolling features, fits two Poisson goal models plus Logistic Regression and HistGradientBoosting 1X2 classifiers, and blends their outcome probabilities (40% Poisson, 30% Logistic Regression, 30% HistGradientBoosting).
-- `dashboard.py` serves the local web app at `http://127.0.0.1:8000`. Select a completed matchweek, refresh results from the database, or click a fixture to see model expected goals, actual match xG and basic match statistics.
+- `sync_season.py` fetches the 2024/25, 2025/26 and current Premier League seasons from the SofaScore API, including finished-match statistics, and upserts them into PostgreSQL. It refreshes season-specific local JSON caches as it goes. If direct API requests are blocked, it opens a browser fallback; complete any verification page and press Enter in the terminal.
+- `pipeline.py` builds pre-match features from prior completed matches, fits two Poisson goal models plus Logistic Regression and HistGradientBoosting 1X2 classifiers, and blends their 1X2 probabilities with fixed weights of 40/30/30. The adaptive-weight experiment was not retained because it did not improve the walk-forward results and made week changes much slower.
+- `dashboard.py` serves the local web app at `http://127.0.0.1:8000`. It defaults to the active unfinished matchweek and lets you select earlier completed matchweeks for review. Refresh after syncing data to recalculate predictions. Click a fixture to see expected goals, actual match xG and basic match statistics.
 - `schema.sql` creates the empty PostgreSQL tables. Match data itself is fetched by the sync script.
 
-## The 52 model features
+## The 53 model features
 
-`exp` means the expanding average of a team’s previous matches. `r3` means the average over its previous three matches. `diff_*` means the home-team value minus the away-team value. None of these feature names refers to the target match’s post-match statistics.
-
-### Home-minus-away differences (28)
+Expanding history features use completed matches before the fixture, in kickoff order across seasons. The `r3` features use the previous three matches. Every `diff_` feature is home minus away. The set retains the 52-feature baseline and adds one home-versus-away matchup xG edge.
 
 | Feature | Meaning |
 |---|---|
-| `diff_rest_days` | Difference in days of rest before the fixture. |
-| `diff_goals_for_exp` | Difference in average goals scored. |
-| `diff_goals_against_exp` | Difference in average goals conceded. |
-| `diff_points_exp` | Difference in average league points earned per match. |
-| `diff_xg_exp` | Difference in average expected goals (xG). |
-| `diff_xgot_exp` | Difference in average expected goals on target (xGOT). |
-| `diff_xg_per_shot_exp` | Difference in average xG per shot. |
-| `diff_xgot_minus_xg_exp` | Difference in average xGOT minus xG. |
-| `diff_goals_minus_xg_exp` | Difference in average goals scored minus xG. |
-| `diff_opp_xg_exp` | Difference in average opponent xG faced. |
-| `diff_opp_xgot_exp` | Difference in average opponent xGOT faced. |
-| `diff_opp_xg_per_shot_exp` | Difference in average opponent xG per shot. |
-| `diff_xg_r3` | Difference in xG average over the previous three matches. |
-| `diff_xgot_r3` | Difference in xGOT average over the previous three matches. |
-| `diff_xg_per_shot_r3` | Difference in xG per shot over the previous three matches. |
-| `diff_opp_xg_r3` | Difference in opponent xG faced over the previous three matches. |
-| `diff_opp_xgot_r3` | Difference in opponent xGOT faced over the previous three matches. |
-| `diff_big_chances_exp` | Difference in average big chances created. |
-| `diff_opp_big_chances_exp` | Difference in average big chances conceded to opponents. |
-| `diff_shots_on_target_exp` | Difference in average shots on target. |
-| `diff_touches_in_box_exp` | Difference in average touches in the opposition box. |
-| `diff_possession_exp` | Difference in average possession. |
-| `diff_weighted_player_rating_exp` | Difference in average team player rating, weighted by minutes. |
-| `diff_player_mins_weighted_rating_exp` | Difference in the average minutes-weighted player rating from player match data. |
-| `diff_player_xg_sum_exp` | Difference in average summed player xG per team match. |
-| `diff_player_xa_sum_exp` | Difference in average summed player expected assists (xA) per team match. |
-| `diff_player_key_passes_sum_exp` | Difference in average summed player key passes per team match. |
-| `diff_goals_prevented_exp` | Difference in average goals prevented. |
+| `home_xg_exp`, `away_xg_exp` | Each team's average xG created. |
+| `home_xgot_exp`, `away_xgot_exp` | Each team's average xGOT. |
+| `home_xg_per_shot_exp`, `away_xg_per_shot_exp` | Average xG per shot. |
+| `home_xgot_minus_xg_exp`, `away_xgot_minus_xg_exp` | Average xGOT minus xG. |
+| `home_opp_xg_exp`, `away_opp_xg_exp` | Average xG allowed by each team. |
+| `home_opp_xgot_exp`, `away_opp_xgot_exp` | Average xGOT allowed by each team. |
+| `home_opp_xg_per_shot_exp`, `away_opp_xg_per_shot_exp` | Average opponent xG per shot faced. |
+| `home_goals_for_exp`, `away_goals_for_exp` | Average goals scored. |
+| `home_goals_against_exp`, `away_goals_against_exp` | Average goals conceded. |
+| `home_big_chances_exp`, `away_big_chances_exp` | Average big chances created. |
+| `home_weighted_player_rating_exp`, `away_weighted_player_rating_exp` | Team player ratings weighted by minutes. |
+| `home_player_xa_sum_exp`, `away_player_xa_sum_exp` | Average summed player expected assists. |
+| `diff_rest_days` | Difference in rest days before the fixture. |
+| `diff_goals_for_exp`, `diff_goals_against_exp`, `diff_points_exp` | Home-away differences in scoring, conceding and points. |
+| `diff_xg_exp`, `diff_xgot_exp`, `diff_xg_per_shot_exp`, `diff_xgot_minus_xg_exp` | Home-away differences in chance creation and shot quality. |
+| `diff_goals_minus_xg_exp` | Difference in goals scored relative to xG. |
+| `diff_opp_xg_exp`, `diff_opp_xgot_exp`, `diff_opp_xg_per_shot_exp` | Home-away differences in defensive chance quality allowed. |
+| `diff_xg_r3`, `diff_xgot_r3`, `diff_xg_per_shot_r3` | Recent home-away attacking differences over three matches. |
+| `diff_opp_xg_r3`, `diff_opp_xgot_r3` | Recent home-away differences in xG and xGOT allowed. |
+| `diff_big_chances_exp`, `diff_opp_big_chances_exp` | Differences in big chances created and allowed. |
+| `diff_shots_on_target_exp`, `diff_touches_in_box_exp`, `diff_possession_exp` | Differences in shots on target, box touches and possession. |
+| `diff_weighted_player_rating_exp`, `diff_player_mins_weighted_rating_exp` | Differences in team player rating averages. |
+| `diff_player_xg_sum_exp`, `diff_player_xa_sum_exp`, `diff_player_key_passes_sum_exp` | Differences in player xG, xA and key passes. |
+| `diff_goals_prevented_exp` | Difference in signed goalkeeper goals prevented. |
+| `diff_matchup_xg` | Home matchup xG minus away matchup xG. Each side's matchup xG is attacking xG × opponent xGA ÷ the training-period league xG average. |
 
-### Home-team and away-team history (24)
-
-| Feature | Meaning |
-|---|---|
-| `home_xg_exp` | Home team’s average xG. |
-| `away_xg_exp` | Away team’s average xG. |
-| `home_xgot_exp` | Home team’s average xGOT. |
-| `away_xgot_exp` | Away team’s average xGOT. |
-| `home_xg_per_shot_exp` | Home team’s average xG per shot. |
-| `away_xg_per_shot_exp` | Away team’s average xG per shot. |
-| `home_xgot_minus_xg_exp` | Home team’s average xGOT minus xG. |
-| `away_xgot_minus_xg_exp` | Away team’s average xGOT minus xG. |
-| `home_opp_xg_exp` | Average xG produced by the home team’s previous opponents. |
-| `away_opp_xg_exp` | Average xG produced by the away team’s previous opponents. |
-| `home_opp_xgot_exp` | Average xGOT produced by the home team’s previous opponents. |
-| `away_opp_xgot_exp` | Average xGOT produced by the away team’s previous opponents. |
-| `home_opp_xg_per_shot_exp` | Average opponent xG per shot faced by the home team. |
-| `away_opp_xg_per_shot_exp` | Average opponent xG per shot faced by the away team. |
-| `home_goals_for_exp` | Home team’s average goals scored. |
-| `away_goals_for_exp` | Away team’s average goals scored. |
-| `home_goals_against_exp` | Home team’s average goals conceded. |
-| `away_goals_against_exp` | Away team’s average goals conceded. |
-| `home_big_chances_exp` | Home team’s average big chances created. |
-| `away_big_chances_exp` | Away team’s average big chances created. |
-| `home_weighted_player_rating_exp` | Home team’s average minutes-weighted player rating. |
-| `away_weighted_player_rating_exp` | Away team’s average minutes-weighted player rating. |
-| `home_player_xa_sum_exp` | Home team’s average summed player xA per match. |
-| `away_player_xa_sum_exp` | Away team’s average summed player xA per match. |
+xG describes chance quality before the shot; xGOT is a post-shot measure for shots on target. They are not added together; xGOT and signed goalkeeper goals prevented remain separate inputs. Ensemble weights are fixed at 40% Poisson, 30% Logistic Regression and 30% HistGradientBoosting.
 
 ## Run locally
 
@@ -124,6 +94,6 @@ Requirements: Python 3.11 or later and PostgreSQL.
    python dashboard.py
    ```
 
-   Open `http://127.0.0.1:8000` in a browser. To run the fixed 10-matchweek/1-matchweek command-line evaluation instead, run `python pipeline.py`.
+   Open `http://127.0.0.1:8000` in a browser. To run the command-line evaluation in `pipeline.py`, run `python pipeline.py`.
 
 

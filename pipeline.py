@@ -27,7 +27,7 @@ def get_engine():
     return create_engine(url)
 
 
-def load_data(engine, max_matchweek=11):
+def load_data(engine, max_matchweek=38):
     matches = pd.read_sql(
         text("""
         SELECT match_id, season, matchweek, kickoff_utc,
@@ -60,13 +60,45 @@ def load_data(engine, max_matchweek=11):
     return matches, team_stats, player_stats
 
 
+def latest_season(matches):
+    """Return the season with the latest scheduled kickoff in the database."""
+    if matches.empty:
+        return None
+    dates = matches.assign(
+        _kickoff=pd.to_datetime(matches["kickoff_utc"], utc=True, errors="coerce")
+    ).groupby("season")["_kickoff"].max().dropna()
+    return str(dates.idxmax()) if not dates.empty else str(matches["season"].dropna().iloc[-1])
+
+
+def training_mask(matches, target_season, target_week):
+    """Played rows kicked off before the first fixture of a target round."""
+    weeks = pd.to_numeric(matches["matchweek"], errors="coerce")
+    target_rows = matches[(matches["season"].astype(str) == str(target_season)) & (weeks == int(target_week))]
+    kickoff = pd.to_datetime(matches["kickoff_utc"], utc=True, errors="coerce")
+    target_kickoff = pd.to_datetime(target_rows["kickoff_utc"], utc=True, errors="coerce").min()
+    played = matches["home_goals"].notna() & matches["away_goals"].notna()
+    if pd.notna(target_kickoff):
+        return played & kickoff.lt(target_kickoff)
+
+    # Fallback for incomplete fixture metadata: include earlier seasons and
+    # earlier rounds in the requested season.
+    season_start = matches.assign(_kickoff=kickoff).groupby("season")["_kickoff"].min()
+    target_start = season_start.get(target_season)
+    earlier_seasons = matches["season"].map(season_start).lt(target_start)
+    same_season_prior = (matches["season"].astype(str) == str(target_season)) & (weeks < int(target_week))
+    return played & (earlier_seasons | same_season_prior)
+
+
 def build_features(
     matches: pd.DataFrame,
     team_stats: pd.DataFrame,
     player_stats: pd.DataFrame,
     training_cutoff_week=10,
+    target_season=None,
 ):
     df_m = matches.copy()
+    if target_season is None:
+        target_season = latest_season(df_m)
     df_m["kickoff_utc"] = pd.to_datetime(df_m["kickoff_utc"], utc=True, errors="coerce")
     df_m["is_played"] = df_m["home_goals"].notna() & df_m["away_goals"].notna()
 
@@ -80,40 +112,58 @@ def build_features(
     )
     df_m = df_m.merge(actual_h_xg, on="match_id", how="left").merge(actual_a_xg, on="match_id", how="left")
 
-    ps = player_stats.copy()
-    ps["mins_safe"] = pd.to_numeric(ps["minutes_played"], errors="coerce").clip(lower=0).fillna(0)
-    ps["weighted_rating_num"] = pd.to_numeric(ps["rating"], errors="coerce").fillna(0) * ps["mins_safe"]
-    p_agg = (
-        ps.groupby(["match_id", "team"], as_index=False)
-        .agg(
-            player_xg_sum=("xg", "sum"),
-            player_xa_sum=("xa", "sum"),
-            player_key_passes_sum=("key_passes", "sum"),
-            player_mins_sum=("mins_safe", "sum"),
+    # Build one row per fixture side first, then attach match stats when they exist.
+    # This keeps scheduled fixtures in the feature table even though they have no
+    # team_match_stats row yet.
+    m_meta = df_m[["match_id", "matchweek", "kickoff_utc", "home_team", "away_team", "home_goals", "away_goals", "is_played"]]
+    sides = []
+    for is_home, team_col, opp_col in (
+        (True, "home_team", "away_team"),
+        (False, "away_team", "home_team"),
+    ):
+        side = m_meta[["match_id", "matchweek", "kickoff_utc", "home_team", "away_team", "home_goals", "away_goals", "is_played"]].copy()
+        side["team"] = m_meta[team_col]
+        side["opp_team"] = m_meta[opp_col]
+        side["is_home"] = is_home
+        sides.append(side)
+    tm = pd.concat(sides, ignore_index=True)
+
+    stat_cols = [
+        "xg", "xgot", "total_shots", "shots_on_target", "big_chances",
+        "big_chances_missed", "touches_in_box", "possession", "final_third_entries",
+        "through_balls", "tackles", "interceptions", "recoveries", "clearances",
+        "errors_leading_to_shot", "goalkeeper_saves", "goals_prevented", "red_cards",
+        "weighted_player_rating",
+    ]
+    stats = team_stats[["match_id", "team"] + [c for c in stat_cols if c in team_stats.columns]].copy()
+    tm = tm.merge(stats, on=["match_id", "team"], how="left", validate="many_to_one")
+    opp_stats = stats.rename(columns={"team": "opp_team", **{c: f"opp_{c}" for c in stats.columns if c not in ("match_id", "team")}})
+    tm = tm.merge(opp_stats, on=["match_id", "opp_team"], how="left", validate="many_to_one")
+
+    # Player aggregates are historical-only and optional. Keep them as compact
+    # context features without requiring player rows for upcoming fixtures.
+    if not player_stats.empty:
+        ps = player_stats.copy()
+        ps["mins_safe"] = pd.to_numeric(ps["minutes_played"], errors="coerce").clip(lower=0).fillna(0)
+        ps["weighted_rating_num"] = pd.to_numeric(ps["rating"], errors="coerce").fillna(0) * ps["mins_safe"]
+        p_agg = ps.groupby(["match_id", "team"], as_index=False).agg(
+            player_xg_sum=("xg", "sum"), player_xa_sum=("xa", "sum"),
+            player_key_passes_sum=("key_passes", "sum"), player_mins_sum=("mins_safe", "sum"),
             player_w_rating_num=("weighted_rating_num", "sum"),
         )
-    )
-    p_agg["player_mins_weighted_rating"] = np.where(
-        p_agg["player_mins_sum"] > 0,
-        p_agg["player_w_rating_num"] / p_agg["player_mins_sum"],
-        np.nan,
-    )
-    p_agg = p_agg.drop(columns=["player_mins_sum", "player_w_rating_num"])
-
-    ts = team_stats.merge(p_agg, on=["match_id", "team"], how="left")
-
-    opp_cols = [
-        "team", "xg", "xgot", "total_shots", "shots_on_target",
-        "big_chances", "touches_in_box", "possession", "weighted_player_rating"
-    ]
-    ts_opp = ts[["match_id"] + opp_cols].rename(
-        columns={c: f"opp_{c}" for c in opp_cols if c != "team"} | {"team": "opp_team"}
-    )
-    tm = ts.merge(ts_opp, on="match_id", how="inner")
-    tm = tm[tm["team"] != tm["opp_team"]].copy()
-
-    m_meta = df_m[["match_id", "matchweek", "kickoff_utc", "home_team", "away_team", "home_goals", "away_goals", "is_played"]]
-    tm = tm.merge(m_meta, on="match_id", how="inner")
+        p_agg["player_mins_weighted_rating"] = np.where(
+            p_agg["player_mins_sum"] > 0,
+            p_agg["player_w_rating_num"] / p_agg["player_mins_sum"], np.nan,
+        )
+        tm = tm.merge(
+            p_agg[["match_id", "team", "player_xg_sum", "player_xa_sum", "player_key_passes_sum", "player_mins_weighted_rating"]],
+            on=["match_id", "team"], how="left", validate="many_to_one",
+        )
+    else:
+        tm["player_xg_sum"] = np.nan
+        tm["player_xa_sum"] = np.nan
+        tm["player_key_passes_sum"] = np.nan
+        tm["player_mins_weighted_rating"] = np.nan
 
     played_flag = tm["is_played"].to_numpy(dtype=bool)
     gf_raw = pd.to_numeric(
@@ -147,25 +197,26 @@ def build_features(
     tm["xgot_minus_xg"] = xgot_num - xg_num
     tm["goals_minus_xg"] = np.where(played_flag, gf_num - xg_num, np.nan)
 
-    # Sort chronologically before shift/rolling to strictly prevent data leakage
-    tm = tm.sort_values(["team", "matchweek", "kickoff_utc", "match_id"]).reset_index(drop=True)
+    # Use actual kickoff order so rescheduled fixtures follow the chronology teams faced.
+    tm = tm.sort_values(["team", "kickoff_utc", "matchweek", "match_id"]).reset_index(drop=True)
 
     prev_kickoff = tm.groupby("team")["kickoff_utc"].shift(1)
     rest_days = ((tm["kickoff_utc"] - prev_kickoff).dt.total_seconds() / 86400.0).clip(lower=1.0, upper=21.0)
 
     metric_cols = [
-        "goals_for", "goals_against", "points",
-        "xg", "xgot", "xg_per_shot", "xgot_minus_xg", "goals_minus_xg",
-        "total_shots", "shots_on_target",
-        "big_chances", "big_chances_missed", "touches_in_box",
-        "possession", "final_third_entries", "through_balls",
-        "tackles", "interceptions", "errors_leading_to_shot",
-        "goalkeeper_saves", "goals_prevented", "red_cards",
-        "weighted_player_rating", "player_xg_sum", "player_xa_sum",
-        "player_key_passes_sum", "player_mins_weighted_rating",
-        "opp_xg", "opp_xgot", "opp_xg_per_shot",
-        "opp_total_shots", "opp_shots_on_target", "opp_big_chances",
+        "goals_for", "goals_against", "points", "xg", "xgot", "xg_per_shot",
+        "xgot_minus_xg", "goals_minus_xg", "total_shots", "shots_on_target",
+        "big_chances", "big_chances_missed", "touches_in_box", "possession",
+        "final_third_entries", "through_balls", "tackles", "interceptions",
+        "errors_leading_to_shot", "goalkeeper_saves", "goals_prevented",
+        "red_cards", "weighted_player_rating", "player_xa_sum",
+        "player_xg_sum", "player_key_passes_sum", "player_mins_weighted_rating",
+        "opp_xg", "opp_xgot", "opp_xg_per_shot", "opp_total_shots",
+        "opp_shots_on_target", "opp_big_chances", "opp_goals_prevented",
     ]
+    for col in metric_cols:
+        if col not in tm.columns:
+            tm[col] = np.nan
 
     new_tm_cols = {"rest_days": rest_days}
     for col in metric_cols:
@@ -190,19 +241,49 @@ def build_features(
 
     out = df_m.merge(home_df, on="match_id", how="left").merge(away_df, on="match_id", how="left")
 
+    feature_cols = []
+    # Explicit xGA/xGOT-allowed names make the attack-vs-defence matchup clear.
+    out["home_xga_exp"] = out["home_opp_xg_exp"]
+    out["away_xga_exp"] = out["away_opp_xg_exp"]
+    out["home_xgot_allowed_exp"] = out["home_opp_xgot_exp"]
+    out["away_xgot_allowed_exp"] = out["away_opp_xgot_exp"]
+    cutoff_mask = training_mask(df_m, target_season, training_cutoff_week)
+    cutoff_match_ids = df_m.loc[cutoff_mask, "match_id"]
+    baseline_stats = team_stats[team_stats["match_id"].isin(cutoff_match_ids)]
+    xg_baseline = pd.to_numeric(baseline_stats["xg"], errors="coerce").mean()
+    xgot_baseline = pd.to_numeric(baseline_stats["xgot"], errors="coerce").mean()
+    # Neutral fallbacks are needed only before the training sample has usable
+    # league-wide stats. xGOT gets its own scale; it is not xG.
+    xg_baseline = float(xg_baseline) if pd.notna(xg_baseline) and xg_baseline > 0 else 1.35
+    xgot_baseline = float(xgot_baseline) if pd.notna(xgot_baseline) and xgot_baseline > 0 else 1.0
+    out["league_xg_baseline"] = xg_baseline
+    out["league_xgot_baseline"] = xgot_baseline
+    out["home_matchup_xg"] = out["home_xg_exp"] * out["away_xga_exp"] / xg_baseline
+    out["away_matchup_xg"] = out["away_xg_exp"] * out["home_xga_exp"] / xg_baseline
+    out["home_matchup_xgot"] = out["home_xgot_exp"] * out["away_xgot_allowed_exp"] / xgot_baseline
+    out["away_matchup_xgot"] = out["away_xgot_exp"] * out["home_xgot_allowed_exp"] / xgot_baseline
+    # SofaScore/Opta GP is xGOT faced minus goals conceded: positive is good
+    # goalkeeping and therefore opposing-attack resistance.
+    out["home_opponent_gk_prevented"] = out["away_goals_prevented_exp"]
+    out["away_opponent_gk_prevented"] = out["home_goals_prevented_exp"]
+    # The goal models combine these matchup terms and signed goalkeeper effect
+    # into the final expected-goals prediction by fitting their coefficients.
     diff_keys = [
-        "rest_days",
         "goals_for_exp", "goals_against_exp", "points_exp",
-        "xg_exp", "xgot_exp", "xg_per_shot_exp", "xgot_minus_xg_exp", "goals_minus_xg_exp",
-        "opp_xg_exp", "opp_xgot_exp", "opp_xg_per_shot_exp",
-        "xg_r3", "xgot_r3", "xg_per_shot_r3", "opp_xg_r3", "opp_xgot_r3",
-        "big_chances_exp", "opp_big_chances_exp",
+        "xg_exp", "xgot_exp", "xg_per_shot_exp", "xgot_minus_xg_exp",
+        "goals_minus_xg_exp", "opp_xg_exp", "opp_xgot_exp",
+        "opp_xg_per_shot_exp", "xg_r3", "xgot_r3", "xg_per_shot_r3",
+        "opp_xg_r3", "opp_xgot_r3", "big_chances_exp", "opp_big_chances_exp",
         "shots_on_target_exp", "touches_in_box_exp", "possession_exp",
         "weighted_player_rating_exp", "player_mins_weighted_rating_exp",
         "player_xg_sum_exp", "player_xa_sum_exp", "player_key_passes_sum_exp",
         "goals_prevented_exp",
     ]
-    extra_cols = {f"diff_{k}": out[f"home_{k}"] - out[f"away_{k}"] for k in diff_keys}
+    extra_cols = {f"diff_{key}": out[f"home_{key}"] - out[f"away_{key}"] for key in diff_keys}
+    extra_cols["diff_rest_days"] = out["home_rest_days"] - out["away_rest_days"]
+    # One scalar interaction feature: home attack-vs-defence xG edge.
+    # xGOT and signed goalkeeper goals prevented remain separate model inputs.
+    extra_cols["diff_matchup_xg"] = out["home_matchup_xg"] - out["away_matchup_xg"]
 
     target_1x2_arr = np.full(len(out), np.nan, dtype=object)
     played_mask_arr = out["is_played"].to_numpy(dtype=bool)
@@ -217,12 +298,10 @@ def build_features(
     out = pd.concat([out, pd.DataFrame(extra_cols, index=out.index)], axis=1)
 
     selected_side_cols = [
-        "home_xg_exp", "away_xg_exp",
-        "home_xgot_exp", "away_xgot_exp",
+        "home_xg_exp", "away_xg_exp", "home_xgot_exp", "away_xgot_exp",
         "home_xg_per_shot_exp", "away_xg_per_shot_exp",
         "home_xgot_minus_xg_exp", "away_xgot_minus_xg_exp",
-        "home_opp_xg_exp", "away_opp_xg_exp",
-        "home_opp_xgot_exp", "away_opp_xgot_exp",
+        "home_opp_xg_exp", "away_opp_xg_exp", "home_opp_xgot_exp", "away_opp_xgot_exp",
         "home_opp_xg_per_shot_exp", "away_opp_xg_per_shot_exp",
         "home_goals_for_exp", "away_goals_for_exp",
         "home_goals_against_exp", "away_goals_against_exp",
@@ -230,13 +309,32 @@ def build_features(
         "home_weighted_player_rating_exp", "away_weighted_player_rating_exp",
         "home_player_xa_sum_exp", "away_player_xa_sum_exp",
     ]
-    model_feature_cols = list(dict.fromkeys([f"diff_{k}" for k in diff_keys] + selected_side_cols))
+    feature_cols = list(dict.fromkeys([f"diff_{key}" for key in diff_keys] + [
+        "diff_rest_days", *selected_side_cols, "diff_matchup_xg",
+    ]))
 
-    train_mask = out["matchweek"].between(1, training_cutoff_week) & out["is_played"]
+    model_feature_cols = feature_cols
+    train_mask = training_mask(out, target_season, training_cutoff_week)
     medians = out.loc[train_mask, model_feature_cols].median()
     out[model_feature_cols] = out[model_feature_cols].fillna(medians).fillna(0.0)
 
     return out, model_feature_cols
+
+
+def next_incomplete_matchweek(matches: pd.DataFrame):
+    """Return the active unfinished round, ignoring postponed fixtures in old rounds."""
+    if matches.empty:
+        return None
+    weeks = pd.to_numeric(matches["matchweek"], errors="coerce")
+    played = matches["home_goals"].notna() & matches["away_goals"].notna()
+    last_played = weeks[played].max()
+    incomplete = sorted(int(w) for w in weeks[~played].dropna().unique())
+    if not incomplete:
+        return None
+    if pd.isna(last_played):
+        return incomplete[0]
+    current_candidates = [w for w in incomplete if w >= int(last_played)]
+    return current_candidates[0] if current_candidates else None
 
 
 def poisson_score_and_1x2(lam_h: float, lam_a: float, max_goals: int = 5):
@@ -276,14 +374,29 @@ def pick_1x2(ph: float, pd_prob: float, pa: float, tie_tol: float = 0.015) -> st
 def main():
     engine = get_engine()
     matches, team_stats, player_stats = load_data(engine)
-    data, feature_cols = build_features(matches, team_stats, player_stats)
+    season = latest_season(matches)
+    season_matches = matches[matches["season"].astype(str) == str(season)].copy()
+    week = next_incomplete_matchweek(season_matches)
+    if week is None:
+        print("The season is complete; there are no upcoming fixtures to predict.")
+        return
+    data, feature_cols = build_features(
+        matches, team_stats, player_stats,
+        training_cutoff_week=week - 1, target_season=season,
+    )
 
-    train_df = data[data["matchweek"].between(1, 10) & data["is_played"]].copy()
-    test_df = data[data["matchweek"] == 11].copy()
+    train_df = data.loc[training_mask(data, season, week)].copy()
+    test_df = data[
+        (data["season"].astype(str) == str(season))
+        & (data["matchweek"] == week)
+    ].copy()
+    if train_df.empty or test_df.empty:
+        print(f"Not enough completed data to forecast Matchweek {week}.")
+        return
 
     print(
-        f"Train (MW 1-10): {len(train_df)} matches | "
-        f"Test (MW 11): {len(test_df)} matches ({int(test_df['is_played'].sum())} played, {int((~test_df['is_played']).sum())} upcoming) | "
+        f"Train (prior seasons + {season} MW 1-{week - 1}): {len(train_df)} matches | "
+        f"Forecast (MW {week}): {len(test_df)} fixtures ({int(test_df['is_played'].sum())} played, {int((~test_df['is_played']).sum())} upcoming) | "
         f"Features: {len(feature_cols)}"
     )
 
@@ -396,14 +509,14 @@ def main():
             xg_summary = "xG MAE: N/A"
 
         print(
-            f"\n[Goal & xG Evaluation - Test MW 11 Played ({len(played_indices)})] "
+            f"\n[Goal & xG Evaluation - MW {week} played fixtures ({len(played_indices)})] "
             f"Goal MAE H/A: {mean_absolute_error(p_test['home_goals'], p_hg):.3f}/{mean_absolute_error(p_test['away_goals'], p_ag):.3f} | "
             f"{xg_summary}"
         )
 
         acc = accuracy_score(p_test["target_1x2"], p_clean)
         ll = log_loss(p_test["target_1x2"], p_blend_adh, labels=["A", "D", "H"])
-        print(f"[1/X/2 Prediction - Test MW 11 Played ({len(played_indices)})] Accuracy: {acc:.3f} | LogLoss: {ll:.3f}\n")
+        print(f"[1/X/2 Evaluation - MW {week} played fixtures ({len(played_indices)})] Accuracy: {acc:.3f} | LogLoss: {ll:.3f}\n")
 
     res_df = pd.DataFrame(rows)
     print(res_df.to_string(index=False))
