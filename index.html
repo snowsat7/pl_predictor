@@ -169,6 +169,14 @@
     .legend-color { width:7px; height:7px; border-radius:50%; background:#50b993; }
     .legend-color.draw { background:#e7bd70; }
     .legend-color.away { background:#8b7be8; }
+    .calibration { padding:15px 17px; }
+    .calibration h3 { margin:0; font-size:11px; font-weight:800; }
+    .calibration-subtitle { margin:3px 0 10px; color:#99a3b2; font-size:8px; }
+    .calibration-table { display:grid; grid-template-columns:1fr 46px 48px; align-items:center; }
+    .calibration-table span { padding:4px 2px; border-top:1px solid #f0f2f5; color:#718096; font-size:8px; font-variant-numeric:tabular-nums; }
+    .calibration-table span:nth-child(3n+2), .calibration-table span:nth-child(3n) { color:#344158; font-weight:750; text-align:right; }
+    .calibration-table .cal-head { padding:0 2px 5px; border-top:0; color:#9aa4b3; font-size:7px; font-weight:800; text-transform:uppercase; }
+    .calibration-note { margin:9px 0 0; color:#99a3b2; font-size:8px; line-height:1.5; }
     .footnote { display:flex; align-items:flex-start; gap:8px; margin:14px 3px 0; color:#97a1b0; font-size:9px; line-height:1.6; }
     .footnote svg { flex:0 0 auto; margin-top:1px; }
     .loading, .empty, .error { padding:42px 20px; text-align:center; color:#8b96a7; font-size:12px; }
@@ -270,6 +278,21 @@
       <aside class="side-stack" id="model">
         <section class="accuracy-card"><div class="side-label">Matchweek accuracy</div><div class="accuracy-number"><strong id="accuracyPercent">—</strong><span id="accuracyRecord">picks</span></div><div class="accuracy-track"><i id="accuracyBar" style="width:0%"></i></div><div class="accuracy-foot"><span>Correct outcome</span><span>1X2</span></div></section>
         <section class="panel model-card"><div class="model-title"><h3>Model details</h3><span class="model-status"><i></i>Ready</span></div><div class="model-info"><div class="model-info-row"><span>Approach</span><strong>Fixed weighted ensemble</strong></div><div class="model-info-row"><span>Training fixtures</span><strong id="trainingCount">—</strong></div><div class="model-info-row"><span>Features</span><strong id="featureCount">—</strong></div><div class="model-divider"></div><div class="model-info-row"><span>Weights · P / LR / HGB</span><strong id="ensembleWeights">—</strong></div><div class="model-info-row"><span>Weight method</span><strong id="weightRounds">—</strong></div><div class="model-divider"></div><div class="model-info-row"><span>Ensemble log loss</span><strong id="logLoss">—</strong></div><div class="model-divider"></div><div class="model-info-row"><span>Poisson · accuracy / LL</span><strong id="poissonMetrics">—</strong></div><div class="model-info-row"><span>Logistic · accuracy / LL</span><strong id="logisticMetrics">—</strong></div><div class="model-info-row"><span>HistGB · accuracy / LL</span><strong id="histMetrics">—</strong></div><div class="model-info-row"><span>Ensemble · accuracy / LL</span><strong id="ensembleMetrics">—</strong></div></div></section>
+        <section class="panel calibration"><h3>Probability calibration</h3><p class="calibration-subtitle">Current-season MW 11–16 · outcome probability vs hit rate</p><div class="calibration-table">
+          <span class="cal-head">Probability</span><span class="cal-head">Hit</span><span class="cal-head">Count</span>
+          <span>15–20%</span><span>22.2%</span><span>4 / 18</span>
+          <span>20–25%</span><span>23.5%</span><span>8 / 34</span>
+          <span>25–30%</span><span>29.0%</span><span>9 / 31</span>
+          <span>30–35%</span><span>37.9%</span><span>11 / 29</span>
+          <span>35–40%</span><span>31.2%</span><span>5 / 16</span>
+          <span>40–45%</span><span>46.2%</span><span>6 / 13</span>
+          <span>45–50%</span><span>18.2%</span><span>2 / 11</span>
+          <span>50–55%</span><span>22.2%</span><span>2 / 9</span>
+          <span>55–60%</span><span>83.3%</span><span>5 / 6</span>
+          <span>60–65%</span><span>75.0%</span><span>6 / 8</span>
+          <span>65–70%</span><span>100%</span><span>1 / 1</span>
+          <span>70–75%</span><span>100%</span><span>1 / 1</span>
+        </div><p class="calibration-note">60 fixtures, 180 outcome probabilities. Small samples are noisy; this does not demonstrate a betting edge.</p></section>
         <section class="panel legend"><h3>1X2 probabilities</h3><div class="legend-item"><i class="legend-color"></i>Home win</div><div class="legend-item"><i class="legend-color draw"></i>Draw</div><div class="legend-item"><i class="legend-color away"></i>Away win</div></section>
       </aside>
     </div>
